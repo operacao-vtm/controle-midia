@@ -1,0 +1,113 @@
+/**
+ * MIDIA.gs — AVISOS DO CONTROLE DE MÍDIA
+ * ---------------------------------------------------------------------
+ * Arquivo NOVO no mesmo Apps Script do Painel de OS (o carteiro da conta
+ * operacao@), ao lado do Código.gs, do Supabase.gs e do Avisos.gs.
+ * Não altera nada deles: usa o sbReq_ (Supabase.gs) e o pushEnviar_
+ * (Avisos.gs), que já existem e já funcionam.
+ *
+ * Todo dia às 8h (horário de Manaus):
+ *   • procura as campanhas que saem do ar no dia seguinte;
+ *   • manda UM e-mail com a lista para todos os e-mails cadastrados pelo
+ *     ADM no Controle de Mídia (tela "Avisos");
+ *   • manda a notificação para os celulares que ativaram o aviso.
+ * Se nenhuma campanha sai amanhã, não manda nada.
+ *
+ * Instalação (uma vez só):
+ *   1. Crie um arquivo de script chamado Midia e cole este conteúdo.
+ *   2. Escolha midiaInstalarGatilho e clique em Executar.
+ * Teste: escolha midiaTestar e clique em Executar (manda um aviso de
+ * teste para os e-mails e celulares cadastrados, mesmo sem campanha).
+ */
+
+var MIDIA_SISTEMA = 'https://midia.gestaovtm.com.br/';
+
+function midiaAvisoDiario() {
+  var r = sbReq_('post', '/rest/v1/rpc/mid_carteiro', { p_dias: 1 });
+  if (!r || !r.ok) throw new Error('O banco recusou: ' + (r && r.error));
+  var camp = r.campanhas || [];
+  if (!camp.length) { Logger.log('Nenhuma campanha sai do ar em ' + r.dia + '.'); return 0; }
+  midiaEnviar_(camp, r.dia, r.emails || [], r.tokens || [], false);
+  return camp.length;
+}
+
+function midiaTestar() {
+  var r = sbReq_('post', '/rest/v1/rpc/mid_carteiro', { p_dias: 1 });
+  if (!r || !r.ok) throw new Error('O banco recusou: ' + (r && r.error));
+  var exemplo = [{ cliente: 'CAMPANHA DE TESTE', pi: '0000', empresa: 'VTM', vendedor: 'CASA',
+                   ini: r.dia, fim: r.dia, veic: { 'TV BUSÃO': '' } }];
+  midiaEnviar_(exemplo, r.dia, r.emails || [], r.tokens || [], true);
+  Logger.log('Teste enviado para ' + (r.emails || []).length + ' e-mail(s) e ' + (r.tokens || []).length + ' celular(es).');
+}
+
+function midiaData_(iso) { return iso ? String(iso).split('-').reverse().join('/') : '—'; }
+function midiaVeic_(c) { return Object.keys(c.veic || {}).join(', ') || '—'; }
+
+function midiaEnviar_(camp, dia, emails, tokens, teste) {
+  var pre = teste ? '[TESTE] ' : '';
+  var titulo = camp.length === 1
+    ? pre + 'Campanha sai do ar amanhã: ' + camp[0].cliente
+    : pre + camp.length + ' campanhas saem do ar amanhã';
+
+  // e-mail: uma lista só
+  if (emails.length) {
+    var linhas = camp.map(function (c) {
+      return '<tr>' + ['cliente', 'pi', 'empresa', 'vendedor'].map(function (k) {
+        return '<td style="padding:7px 10px;border-bottom:1px solid #EEE;font-size:12px;">' + (c[k] || '—') + '</td>';
+      }).join('') +
+      '<td style="padding:7px 10px;border-bottom:1px solid #EEE;font-size:12px;">' + midiaVeic_(c) + '</td>' +
+      '<td style="padding:7px 10px;border-bottom:1px solid #EEE;font-size:12px;font-weight:bold;color:#EF4827;">' + midiaData_(c.fim) + '</td></tr>';
+    }).join('');
+    var cab = ['Cliente', 'PI', 'Empresa', 'Vendedor', 'Veículo', 'Fim'].map(function (t) {
+      return '<th style="padding:7px 10px;background:#F4F1F2;text-align:left;font-size:11px;text-transform:uppercase;color:#666;">' + t + '</th>';
+    }).join('');
+    var corpo =
+      '<div style="font-family:Arial,sans-serif;max-width:680px;">' +
+        '<div style="height:6px;background:linear-gradient(90deg,#D9538F,#EF4827,#F7962C);border-radius:3px;"></div>' +
+        '<div style="font-size:18px;font-weight:bold;margin:14px 0 4px;color:#222;">' + titulo + '</div>' +
+        '<div style="font-size:13px;color:#555;margin-bottom:14px;">Estas campanhas terminam em ' + midiaData_(dia) +
+          '. Confira renovação, retirada da arte e comprovação final.</div>' +
+        '<table style="border-collapse:collapse;width:100%;border:1px solid #EEE;"><tr>' + cab + '</tr>' + linhas + '</table>' +
+        '<div style="margin:18px 0;"><a href="' + MIDIA_SISTEMA + '" style="background:#EF4827;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px;">Abrir o Controle de Mídia</a></div>' +
+        '<div style="font-size:10px;color:#999;">Aviso automático do Controle de Mídia — VTM Mídia. Quem recebe é cadastrado pelo ADM na tela Avisos.</div>' +
+      '</div>';
+    var texto = titulo + '\n\n' + camp.map(function (c) {
+      return '• ' + c.cliente + ' (PI ' + (c.pi || '—') + ') · ' + midiaVeic_(c) + ' · fim ' + midiaData_(c.fim);
+    }).join('\n') + '\n\n' + MIDIA_SISTEMA;
+    emails.forEach(function (para) {
+      try {
+        MailApp.sendEmail({ to: para, subject: titulo, htmlBody: corpo, body: texto, name: 'Controle de Mídia · VTM' });
+      } catch (e) { Logger.log('E-mail para ' + para + ' falhou: ' + e); }
+    });
+  }
+
+  // celular: um aviso por campanha (até 3); mais que isso, um aviso com o resumo
+  var avisos = camp.length <= 3
+    ? camp.map(function (c) {
+        return { t: pre + 'Sai do ar amanhã: ' + c.cliente,
+                 x: 'PI ' + (c.pi || '—') + ' · ' + midiaVeic_(c) + ' · fim ' + midiaData_(c.fim) };
+      })
+    : [{ t: titulo, x: camp.map(function (c) { return c.cliente; }).join(', ') }];
+  var enviados = 0;
+  tokens.forEach(function (token) {
+    for (var i = 0; i < avisos.length; i++) {
+      var r = pushEnviar_(token, avisos[i].t, avisos[i].x, MIDIA_SISTEMA);
+      if (r === 'ok') enviados++;
+      else if (r === 'invalido') {   // celular que desinstalou ou trocou: sai da lista
+        try { sbReq_('post', '/rest/v1/rpc/mid_push_remover', { p_token: token }); } catch (e) {}
+        break;
+      }
+    }
+  });
+  Logger.log(titulo + ' → ' + emails.length + ' e-mail(s), ' + enviados + ' notificação(ões).');
+}
+
+// cria o horário das 8h (roda uma vez; se já existir, troca pelo novo)
+function midiaInstalarGatilho() {
+  ScriptApp.getProjectTriggers().forEach(function (g) {
+    if (g.getHandlerFunction() === 'midiaAvisoDiario') ScriptApp.deleteTrigger(g);
+  });
+  ScriptApp.newTrigger('midiaAvisoDiario').timeBased().everyDays(1).atHour(8)
+    .inTimezone('America/Manaus').create();
+  Logger.log('Pronto: o aviso do Controle de Mídia roda todo dia às 8h (Manaus).');
+}

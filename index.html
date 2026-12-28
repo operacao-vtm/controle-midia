@@ -177,7 +177,8 @@ html{-webkit-text-size-adjust:100%}
 #login{position:fixed;inset:0;z-index:90;background:var(--bg);display:none;align-items:center;justify-content:center;padding:18px;overflow:auto}
 #login.on{display:flex}
 .lg.lgf{max-width:380px}.lgf form{display:flex;flex-direction:column;gap:10px;text-align:left;margin-bottom:12px}.lgf .btn{width:100%;padding:11px}.lgErro{color:var(--bad);font-size:13px;font-weight:700;min-height:16px}
-.sync.off i{background:var(--bad)!important}.sync.sv i{background:#F59E0B!important}
+.sync.off i{background:var(--bad)!important}
+.avl{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--bd);font-size:13px}.avl b{flex:1}.avl span{color:var(--mut);flex:1}.avl button{border:1px solid var(--bd);background:var(--soft);color:var(--bad);border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer}.sync.sv i{background:#F59E0B!important}
 .lg{max-width:760px;width:100%;text-align:center}
 .lg h2{margin:6px 0 2px;font-size:26px}.lg p{color:var(--mut);margin:0 0 18px}
 .lgc{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
@@ -235,7 +236,7 @@ body.p-checkin .cv{display:none}
   <button class="tab" data-v="disp">Disponibilidade</button>
   <span class="sp"></span>
   <span class="sync" id="sync" title="Dados compartilhados no banco da VTM"><i></i><b id="syncTx">Conectando…</b></span>
-  <span class="who" id="who"></span><button class="btn alt" id="sair">Sair</button>
+  <span class="who" id="who"></span><button class="btn alt" id="notif" style="display:none">🔔 Ativar avisos</button><button class="btn alt" id="avisosBt" style="display:none">✉ Avisos</button><button class="btn alt" id="sair">Sair</button>
   <button class="btn alt" id="tema">☾ Tema</button>
   <button class="btn" id="novo">+ Nova campanha</button>
 </div>
@@ -266,6 +267,20 @@ body.p-checkin .cv{display:none}
   <div id="vDisp" style="display:none"></div>
 </div>
 
+<div class="ov" id="ovAv"><div class="md" style="max-width:620px">
+  <div class="mh"><h2>Avisos de campanha</h2><button id="avX">Fechar ✕</button></div>
+  <div class="mb">
+    <div class="note" style="margin:0 0 12px">Todo dia às 8h, as campanhas que saem do ar no dia seguinte geram um e-mail para a lista abaixo e uma notificação nos celulares que tocaram em "🔔 Ativar avisos".</div>
+    <div class="gr" style="grid-template-columns:1fr 1fr auto;align-items:end">
+      <label class="f">E-mail<input id="avEmail" type="email" placeholder="nome@vtmmidia.com.br"></label>
+      <label class="f">Nome<input id="avNome" placeholder="Quem é"></label>
+      <button class="btn" id="avAdd">Incluir</button>
+    </div>
+    <div id="avErro" class="lgErro" style="margin-top:8px"></div>
+    <div id="avLista" style="margin-top:6px"></div>
+    <div class="note" id="avCel"></div>
+  </div>
+</div></div>
 <div class="ov" id="ov"><div class="md">
   <div class="mh"><h2 id="mt">Nova campanha</h2><button id="x">Fechar ✕</button></div>
   <div class="mb" id="form"></div>
@@ -1174,11 +1189,78 @@ function aplicaPerfil(){
   document.body.className=perfil?'p-'+perfil:'';
   $('#who').textContent=perfil?'👤 '+(QUEM?QUEM.nome.split(' ')[0]+' · ':'')+PERFIS[perfil]:'';
   $('#novo').style.display=pode('novo')?'':'none';
+  $('#avisosBt').style.display=perfil==='adm'?'':'none';
+  if(typeof notifBotao==='function')notifBotao();
   document.querySelector('.tab[data-v=dash]').style.display=pode('dash')?'':'none';
   document.querySelector('.tab[data-v=disp]').style.display=pode('disp')?'':'none';
   $('#login').classList.toggle('on',!perfil);
   if(perfil)mostra('camp');
 }
+/* ===== Avisos no celular (Firebase, o mesmo projeto do Painel de OS) ===== */
+const NOTIF_FIREBASE={apiKey:'AIzaSyBcZzBG3ADvSkXAk2IKTNbUvjD0-T08alk',authDomain:'painel-de-os.firebaseapp.com',projectId:'painel-de-os',storageBucket:'painel-de-os.firebasestorage.app',messagingSenderId:'575243124952',appId:'1:575243124952:web:0ad5b1f2391dd369b0d7ad'};
+const NOTIF_CHAVE_WEB='BCxj2axzNNfHA8FmVjLjMkh5nV7w_IOPtcsO2TifZCaexxUmLd0m1ZF78f98y7DQxZbtX35i9-e4yzaTZdcQknA';
+let notifMsg=null;
+const notifSuportado=()=>('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+const notifAtiva=()=>{try{return notifSuportado()&&Notification.permission==='granted'&&localStorage.getItem('midia_notif')==='1'}catch(e){return false}};
+function notifBotao(){const b=$('#notif');if(!b)return;b.style.display=QUEM?'':'none';b.textContent=notifAtiva()?'🔕 Desativar avisos':'🔔 Ativar avisos';b.title=notifAtiva()?'Os avisos estão ligados neste aparelho':'Receber neste aparelho o aviso das campanhas que saem do ar'}
+function notifScript(src){return new Promise((ok,f)=>{if(document.querySelector('script[src="'+src+'"]'))return ok();const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>f(new Error('sem internet'));document.head.appendChild(e)})}
+async function notifPronto(){
+  if(notifMsg)return notifMsg;
+  await notifScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
+  await notifScript('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
+  if(!firebase.apps.length)firebase.initializeApp(NOTIF_FIREBASE);
+  notifMsg=firebase.messaging();
+  notifMsg.onMessage(async p=>{try{const reg=await navigator.serviceWorker.getRegistration('./');const n=p.notification||{},d=p.data||{};if(reg)reg.showNotification(n.title||d.titulo||'Controle de Mídia',{body:n.body||d.texto||'',data:{link:d.link||location.href}})}catch(e){}ler(false)});
+  return notifMsg;
+}
+async function notifLigar(silencioso){
+  if(!QUEM)return;
+  if(!notifSuportado()){if(!silencioso)alert('Este aparelho não recebe notificações do jeito em que o sistema está aberto.\n\nNo iPhone: abra no Safari, toque em Compartilhar → "Adicionar à Tela de Início", abra pelo ícone e toque de novo em Ativar avisos.');return}
+  if(silencioso&&Notification.permission!=='granted')return;
+  try{
+    const perm=silencioso?'granted':await Notification.requestPermission();
+    if(perm!=='granted'){if(!silencioso)alert('As notificações ficaram bloqueadas neste aparelho. Libere as notificações deste site nas configurações do navegador e toque de novo em Ativar avisos.');return}
+    const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js');
+    const m=await notifPronto();
+    const token=await m.getToken({vapidKey:NOTIF_CHAVE_WEB,serviceWorkerRegistration:reg});
+    if(!token)throw new Error('o Firebase não devolveu o registro do aparelho');
+    const r=await sb.rpc('mid_registrar_push',{p_token:token,p_aparelho:navigator.userAgent.slice(0,200)});
+    if(r.error||!r.data||!r.data.ok)throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'o banco não confirmou');
+    try{localStorage.setItem('midia_notif','1');localStorage.setItem('midia_notif_token',token)}catch(e){}
+    notifBotao();
+    if(!silencioso)alert('Avisos ativados neste aparelho. Você vai receber o aviso das campanhas que saem do ar no dia seguinte, mesmo com o sistema fechado.');
+  }catch(e){if(!silencioso)alert('Não foi possível ativar os avisos agora: '+e.message)}
+}
+async function notifDesligar(){
+  if(!confirm('Desativar os avisos neste aparelho?'))return;
+  let token='';try{token=localStorage.getItem('midia_notif_token')||''}catch(e){}
+  try{const m=await notifPronto();await m.deleteToken()}catch(e){}
+  try{if(token)await sb.rpc('mid_push_desligar',{p_token:token})}catch(e){}
+  try{localStorage.removeItem('midia_notif');localStorage.removeItem('midia_notif_token')}catch(e){}
+  notifBotao();
+}
+$('#notif').onclick=()=>notifAtiva()?notifDesligar():notifLigar(false);
+
+/* ===== Tela Avisos (só ADM): e-mails que recebem o aviso ===== */
+async function avCarregar(){
+  $('#avErro').textContent='';
+  const r=await sb.from('midia_avisos_emails').select('email,nome').order('email');
+  if(r.error){$('#avErro').textContent='Não li a lista: '+r.error.message;return}
+  $('#avLista').innerHTML=r.data.length?r.data.map(x=>`<div class="avl"><b>${esc(x.email)}</b><span>${esc(x.nome||'')}</span><button data-e="${esc(x.email)}">Tirar</button></div>`).join(''):'<div class="note">Nenhum e-mail cadastrado ainda.</div>';
+  document.querySelectorAll('#avLista button[data-e]').forEach(b=>b.onclick=async()=>{if(!confirm('Tirar '+b.dataset.e+' da lista de avisos?'))return;const d=await sb.from('midia_avisos_emails').delete().eq('email',b.dataset.e);if(d.error)$('#avErro').textContent='Não tirou: '+d.error.message;avCarregar()});
+  const t=await sb.rpc('mid_push_total');
+  $('#avCel').textContent=(t&&!t.error&&t.data!=null)?('Celulares com o aviso ligado: '+t.data+'.'):'';
+}
+$('#avAdd').onclick=async()=>{
+  const email=$('#avEmail').value.trim().toLowerCase(),nome=$('#avNome').value.trim();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){$('#avErro').textContent='Digite um e-mail válido.';return}
+  const r=await sb.from('midia_avisos_emails').upsert({email,nome,criado_por:QUEM?QUEM.nome:''});
+  if(r.error){$('#avErro').textContent='Não incluiu: '+r.error.message;return}
+  $('#avEmail').value='';$('#avNome').value='';avCarregar();
+};
+$('#avisosBt').onclick=()=>{$('#ovAv').classList.add('on');avCarregar()};
+$('#avX').onclick=()=>$('#ovAv').classList.remove('on');
+
 /* ===== Entrada por e-mail e senha (perfil vem da coluna "midia" da tabela usuarios) ===== */
 let LG_MODO='entrar';
 function lgModo(m){
@@ -1202,7 +1284,7 @@ async function entrouCom(user){
   let p=null;
   try{p=await perfilDoLogin(user)}catch(e){$('#lgErro').textContent='Sem conexão com o banco. Tente de novo.';return false}
   if(!p){try{await sb.auth.signOut({scope:'local'})}catch(e){}$('#lgErro').textContent='Este login não tem acesso ao Controle de Mídia. Peça a liberação ao ADM.';return false}
-  QUEM=p;perfil=p.perfil;aplicaPerfil();await ler(true);return true;
+  QUEM=p;perfil=p.perfil;aplicaPerfil();await ler(true);notifLigar(true);return true;
 }
 $('#lgEntrar').onclick=async()=>{
   const er=$('#lgErro');er.textContent='';
