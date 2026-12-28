@@ -714,7 +714,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 /* ===== Listas (vindas da planilha PROTÓTIPO) ===== */
 const EMPRESAS=['VTM','RDT','TESLED','NORTE MÍDIA'];
 const FREQ=['ANUAL','TRIMESTRAL','SEMESTRAL','QUINZENAL','MENSAL'];
-const AGENCIAS=['SEM AGÊNCIA','AGÊNCIA X'];
+const AGENCIAS=['SEM AGÊNCIA'];
+/* agências: as cadastradas nas campanhas + SEM AGÊNCIA (o vendedor digita o nome no campo) */
+const agenciasTodas=()=>[...new Set(AGENCIAS.concat(dados.map(c=>c.agencia).filter(Boolean)))].sort((a,b)=>a==='SEM AGÊNCIA'?-1:b==='SEM AGÊNCIA'?1:a.localeCompare(b,'pt-BR'));
 const VENDEDORES=['JESSICA','CASA','TANA','LILIANE','JONATH','OUTROS'];
 const CASA=['LUCAS','FREDSON','EMERSON']; /* quem vende por estes nomes entra como CASA */
 const TEMPOS=['15"','30"','60"','INSTITUCIONAL'];
@@ -729,7 +731,7 @@ const TIPOS_CLI=['PRIVADO','PREFEITURA','ESTADO']; /* vendedor só vê PRIVADO *
 const ePrivado=c=>(c.tipoCliente||'PRIVADO')==='PRIVADO';
 /* [nome, pede localizações?] */
 const GRUPOS=[
-  {t:'CIRCUITO TV BUSÃO',it:[['TV BUSÃO'],['200 TELAS'],['100 TELAS'],['OUTROS']]},
+  {t:'CIRCUITO TV BUSÃO',it:[['TV BUSÃO'],['200 TELAS'],['100 TELAS'],['OUTROS',1]]},
   {t:'OUTROS MEIOS',it:[['TERMINAIS',1],['ESTAÇÕES',1],['PLATAFORMAS',1],['TOTENS',1],['TV INDOOR CLÍNICAS',1],['FRONTLIGHT']]},
   {t:'CIRCUITO BODYTECH',it:[['BT 6X2'],['BT 3X2'],['BT TVS']]},
   {t:'CIRCUITO CFPN',it:[['TOTEN CFPN'],['TVS CFPN'],['TELAS LED CFPN']]},
@@ -860,7 +862,8 @@ function desenha(){
   if(html){al.classList.add('on');al.innerHTML=html}else al.classList.remove('on');
   /* tabela */
   { const sel=$('#fCli'),v=sel.value,cli=[...new Set(dados.map(c=>c.cliente).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-    sel.innerHTML=opts(cli,v,'Todos os clientes'); }
+    sel.innerHTML=opts(cli,v,'Todos os clientes');
+    const sa=$('#fAge'),va=sa.value;sa.innerHTML=opts(agenciasTodas(),va,'Todas as agências'); }
   $('#fSit').value=filtroCat;
   const L=lista();
   $('#fCont').textContent=L.length+' de '+dados.length+' campanha'+(dados.length===1?'':'s');
@@ -885,7 +888,7 @@ function desenha(){
 function opts(arr,sel,vazio){return (vazio?`<option value="">${vazio}</option>`:'')+arr.map(o=>`<option ${o===sel?'selected':''}>${esc(o)}</option>`).join('')}
 $('#fEmp').innerHTML=opts(EMPRESAS,'','Todas as empresas');
 $('#fVen').innerHTML=opts(VENDEDORES,'','Todos os vendedores');
-$('#fAge').innerHTML=opts(AGENCIAS,'','Todas as agências');
+
 $('#fVei').innerHTML=opts(GRUPOS.flatMap(g=>g.it.map(i=>i[0])),'','Todos os veículos');
 $('#fSit').innerHTML='<option value="">Todas as situações</option>'+[['ativa','EM VEICULAÇÃO'],['ven','VENCE HOJE/AMANHÃ'],['prog','PROGRAMADA'],['enc','ENCERRADA']].map(([k,t])=>`<option value="${k}">${t}</option>`).join('');
 $('#fFat').innerHTML=opts([...FAT,'SEM STATUS'],'','Faturamento: todos');
@@ -915,7 +918,7 @@ function abre(id){
     <label class="f">Cliente<input id="cliente" value="${esc(c.cliente)}"></label>
     <label class="f">Tipo de cliente<select id="tipoCli">${opts(TIPOS_CLI,c.tipoCliente||'PRIVADO')}</select></label>
     <label class="f">Frequência<select id="frequencia">${opts(FREQ,c.frequencia,'—')}</select></label>
-    <label class="f">Agência<select id="agencia">${opts(AGENCIAS,c.agencia,'—')}</select></label>
+    <label class="f">Agência<input id="agencia" list="listaAgencias" placeholder="Digite o nome da agência" value="${esc(c.agencia)}"><datalist id="listaAgencias">${agenciasTodas().map(a=>`<option value="${esc(a)}">`).join('')}</datalist></label>
     <label class="f">Vendedor<select id="vendedor">${opts(VENDEDORES,c.vendedor,'—')}</select></label>
   </div></div>
   <div class="sec" data-p="cad"><h3>PI e período de veiculação</h3><div class="gr">
@@ -927,7 +930,7 @@ function abre(id){
   <div class="note">O sistema avisa no topo quando faltar 1 dia (ou menos) para a campanha expirar.</div></div>
   <div class="sec" data-p="cad"><h3>Veículo</h3>${GRUPOS.map(g=>`<div class="vg"><h4>${g.t}</h4><div class="vi">${g.it.map(([n,loc])=>{
     const on=Object.prototype.hasOwnProperty.call(c.veic,n);
-    return `<div class="vit ${on?'on':''}" data-n="${esc(n)}"><label><input type="checkbox" class="vck" ${on?'checked':''}> ${esc(n)}</label>${loc?`<input class="loc" placeholder="Localizações" value="${esc(c.veic[n]||'')}">`:''}</div>`}).join('')}</div></div>`).join('')}</div>
+    return `<div class="vit ${on?'on':''}" data-n="${esc(n)}"><label><input type="checkbox" class="vck" ${on?'checked':''}> ${esc(n)}</label>${loc?`<input class="loc" placeholder="${n==='OUTROS'?'Qual é o circuito?':'Localizações'}" value="${esc(c.veic[n]||'')}">`:''}</div>`}).join('')}</div></div>`).join('')}</div>
   <div class="sec" data-p="cad"><h3>Tempo de vídeo</h3><div class="vi">${TEMPOS.map(t=>`<div class="vit ${c.tempos.includes(t)?'on':''}"><label><input type="checkbox" class="tck" value="${esc(t)}" ${c.tempos.includes(t)?'checked':''}> ${esc(t)}</label></div>`).join('')}</div></div>
   <div class="sec two" data-p="ci">${blocoCI('ci','Check-in',c.ci)}${blocoCI('cf','Comprovação final',c.cf)}</div>
   <div class="sec" data-p="ci"><h3>Arte do cliente</h3><div class="gr">
@@ -964,7 +967,7 @@ $('#save').onclick=()=>{
   if(!cliente){alert('Informe o cliente.');$('#cliente').focus();return}
   const veic={};document.querySelectorAll('.vit[data-n]').forEach(d=>{if(d.querySelector('.vck').checked){const l=d.querySelector('.loc');veic[d.dataset.n]=l?l.value.trim():''}});
   const ci=p=>({resp:$('#'+p+'_resp').value,feito:$('#'+p+'_feito').checked,prazo:$('#'+p+'_prazo').value,enviado:$('#'+p+'_env').value,obs:$('#'+p+'_obs').value.trim()});
-  const reg={id:editId||(Math.max(0,...TODOS.map(x=>x.id))+1),empresa:$('#empresa').value,cliente,tipoCliente:(perfil==='vendedor'?'PRIVADO':$('#tipoCli').value),frequencia:$('#frequencia').value,agencia:$('#agencia').value,vendedor:$('#vendedor').value,
+  const reg={id:editId||(Math.max(0,...TODOS.map(x=>x.id))+1),empresa:$('#empresa').value,cliente,tipoCliente:(perfil==='vendedor'?'PRIVADO':$('#tipoCli').value),frequencia:$('#frequencia').value,agencia:$('#agencia').value.trim().toUpperCase()||'SEM AGÊNCIA',vendedor:$('#vendedor').value,
     pi:$('#pi').value.trim(),piArq:arqTmp,ini:$('#ini').value,fim:$('#fim').value,veic,
     tempos:[...document.querySelectorAll('.tck:checked')].map(k=>k.value),ci:ci('ci'),cf:ci('cf'),
     fat:{status:$('#fstatus').value,data:$('#fdata').value,venc:$('#fvenc').value,rec:$('#frec').value,recData:$('#frdata').value},arte:{st:$('#arte_st').value,obs:$('#arte_obs').value.trim()},alt:{por:PERFIS[perfil]||'',em:new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}).replace(',','')},val:{tipo:$('#vtipo').value,valor:$('#vvalor').value}};
@@ -1007,7 +1010,7 @@ function dFiltrosUI(){
     <label class="f">Veiculação de<input type="date" data-k="de" value="${esc(DF.de)}"></label>
     <label class="f">Veiculação até<input type="date" data-k="ate" value="${esc(DF.ate)}"></label>
     ${S('empresa','Empresa',EMPRESAS)}${S('vendedor','Vendedor',VENDEDORES)}${S('cliente','Cliente',cli)}
-    ${S('agencia','Agência',AGENCIAS)}${S('frequencia','Frequência',FREQ)}${S('veiculo','Veículo',TODOS_VEIC)}
+    ${S('agencia','Agência',agenciasTodas())}${S('frequencia','Frequência',FREQ)}${S('veiculo','Veículo',TODOS_VEIC)}
     ${S('tipo','Tipo de valor',TVAL)}${S('fat','Faturamento',[...FAT,'SEM STATUS'])}
     <label class="f">Situação<select data-k="sit"><option value="">Todas</option>${SITS.map(([k,t])=>`<option value="${k}" ${DF.sit===k?'selected':''}>${t}</option>`).join('')}</select></label>
   </div>
