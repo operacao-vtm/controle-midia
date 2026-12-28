@@ -184,6 +184,10 @@ html{-webkit-text-size-adjust:100%}
 .lgc button:nth-child(2){border-top-color:var(--g2)}.lgc button:nth-child(3){border-top-color:var(--g3)}.lgc button:nth-child(4){border-top-color:var(--mut)}
 .lgc button:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.12)}
 .lgc b{display:block;font-size:18px;margin-bottom:6px}.lgc span{font-size:12px;color:var(--mut)}
+.iafab{position:fixed;right:20px;bottom:20px;z-index:45;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:12px 20px 12px 14px;background:var(--grad);color:#fff;font-weight:800;font-size:14px;font-family:inherit;cursor:pointer;box-shadow:0 8px 24px rgba(239,72,39,.45);transition:transform .15s}
+.iafab b{font-size:22px;line-height:1}.iafab:hover{transform:translateY(-2px)}.iafab:active{transform:scale(.96)}
+@media(max-width:700px){.iafab{right:14px;bottom:14px;width:60px;height:60px;padding:0;justify-content:center}.iafab span{display:none}.iafab b{font-size:28px}
+ #ovIa{padding:0}#ovIa .md{max-width:none!important;min-height:100%;height:100%;border-radius:0;display:flex;flex-direction:column}#ovIa .mb{flex:1;display:flex;flex-direction:column;min-height:0;padding:12px}#ovIa .iac{flex:1;max-height:none}#ovIa .iasug{flex-wrap:nowrap;overflow-x:auto}#ovIa .iasug button{white-space:nowrap}#ovIa .iam{max-width:96%}}
 .iac{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px;margin-bottom:10px}.iam{padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.45;max-width:92%}.iam.eu{align-self:flex-end;background:var(--grad);color:#fff}.iam.ia{align-self:flex-start;background:var(--soft);border:1px solid var(--bd)}.iam.ia table{border-collapse:collapse;margin:6px 0;font-size:12px;width:auto!important;min-width:0!important;display:table}.iam.ia th{position:static!important;text-transform:none!important;background:var(--card)!important;font-size:12px}.iam.ia td,.iam.ia th{border:1px solid var(--bd);padding:4px 8px;text-align:left}.iam.ia ul{margin:4px 0;padding-left:20px}.iam.erro{color:var(--bad)}.iaw{display:flex;gap:8px;align-items:stretch}.iaw textarea{flex:1;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font-family:inherit;font-size:14px;resize:vertical}.iasug{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.iasug button{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer}
 .lock{opacity:.5;pointer-events:none}
 .lock::after{content:"🔒 somente leitura neste perfil";display:block;font-size:11px;color:var(--mut);margin-top:4px}
@@ -234,7 +238,7 @@ body.p-checkin .cv{display:none}
   <button class="tab" data-v="disp">Disponibilidade</button>
   <span class="sp"></span>
   <span class="sync" title="Na versão final os dados ficam num banco compartilhado"><i></i>Online · dados compartilhados</span>
-  <span class="who" id="who"></span><button class="btn" id="iaBt" style="display:none">🤖 Perguntar à IA</button><button class="btn alt" id="sair">Sair</button>
+  <span class="who" id="who"></span><button class="btn alt" id="sair">Sair</button>
   <button class="btn alt" id="tema">☾ Tema</button>
   <button class="btn" id="novo">+ Nova campanha</button>
 </div>
@@ -276,6 +280,7 @@ body.p-checkin .cv{display:none}
   <div id="vDisp" style="display:none"></div>
 </div>
 
+<button id="iaBt" class="iafab" style="display:none" title="Perguntar à IA" aria-label="Perguntar à IA"><b>🤖</b><span>Perguntar à IA</span></button>
 <div class="ov" id="ovIa"><div class="md" style="max-width:760px">
   <div class="mh"><h2>🤖 Assistente IA · Diretoria</h2><button id="iaX">Fechar ✕</button></div>
   <div class="mb">
