@@ -15,6 +15,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/api/ia') return assistente(req, env);
+    if (url.pathname === '/api/ia-demo') return assistenteDemo(req, env);
     return env.ASSETS.fetch(req);
   }
 };
@@ -46,32 +47,64 @@ async function assistente(req, env) {
       .map(h => ({ p: String(h.p || '').slice(0, 1500), r: String(h.r || '').slice(0, 3000) }));
 
     const campanhas = await lerCampanhas(token);
-    const hoje = hojeManaus();
-    const msgs = [
-      { role: 'system', content:
-        'Você é o Assistente do Controle de Mídia da VTM Mídia (Manaus) e responde à Diretoria. ' +
-        'Responda em português do Brasil, de forma direta e curta, usando SOMENTE os dados abaixo. ' +
-        'Se a resposta não estiver nos dados, diga que não encontrou essa informação no sistema; nunca invente números. ' +
-        'Hoje é ' + dt(hoje) + '. Valores em reais no formato R$ 1.234,56; datas em dd/mm/aaaa. ' +
-        'Some e conte com cuidado: quando der um total, diga quantas campanhas entraram na conta. ' +
-        'Quando listar campanhas, use uma linha por campanha. Se pedirem tabela, responda com uma tabela Markdown. ' +
-        'Situação: EM VEICULAÇÃO (entre início e fim), PROGRAMADA (começa depois de hoje), ENCERRADA (fim antes de hoje). ' +
-        'Recebimento ATRASADO = faturado, vencimento já passou e não recebido. ' +
-        '\n\nCAMPANHAS (' + campanhas.length + ', uma por linha):\n' + (campanhas.map(linha(hoje)).join('\n') || '(nenhuma campanha cadastrada)') },
-      ...historico.flatMap(h => [{ role: 'user', content: h.p }, { role: 'assistant', content: h.r }]),
-      { role: 'user', content: pergunta }
-    ];
-    let ultimoErro = '';
-    for (const modelo of MODELOS) {
-      try {
-        const r = await env.AI.run(modelo, { max_tokens: 1400, temperature: 0.1, messages: msgs });
-        let t = (r && (r.response || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || r.result || '')) || '';
-        if (typeof t !== 'string') t = JSON.stringify(t);
-        t = t.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-        if (t) return resp({ resposta: t });
-      } catch (e) { ultimoErro = String(e.message || e); }
-    }
-    return resp({ erro: 'Nenhum modelo de IA respondeu agora. ' + ultimoErro.slice(0, 160) }, 503);
+    return await responder(env, campanhas, pergunta, historico, '');
+  } catch (e) {
+    return resp({ erro: 'Não foi possível responder: ' + String(e.message || e).slice(0, 200) }, 500);
+  }
+}
+
+function montarMsgs(campanhas, pergunta, historico, aviso) {
+  const hoje = hojeManaus();
+  return [
+    { role: 'system', content:
+      'Você é o Assistente do Controle de Mídia da VTM Mídia (Manaus) e responde à Diretoria. ' + (aviso || '') +
+      'Responda em português do Brasil, de forma direta e curta, usando SOMENTE os dados abaixo. ' +
+      'Se a resposta não estiver nos dados, diga que não encontrou essa informação no sistema; nunca invente números. ' +
+      'Não responda assuntos que não sejam as campanhas deste sistema. ' +
+      'Hoje é ' + dt(hoje) + '. Valores em reais no formato R$ 1.234,56; datas em dd/mm/aaaa. ' +
+      'Some e conte com cuidado: quando der um total, diga quantas campanhas entraram na conta. ' +
+      'Quando listar campanhas, use uma linha por campanha. Se pedirem tabela, responda com uma tabela Markdown. ' +
+      'Situação: EM VEICULAÇÃO (entre início e fim), PROGRAMADA (começa depois de hoje), ENCERRADA (fim antes de hoje). ' +
+      'Recebimento ATRASADO = faturado, vencimento já passou e não recebido. ' +
+      '\n\nCAMPANHAS (' + campanhas.length + ', uma por linha):\n' + (campanhas.map(linha(hoje)).join('\n') || '(nenhuma campanha cadastrada)') },
+    ...historico.flatMap(h => [{ role: 'user', content: h.p }, { role: 'assistant', content: h.r }]),
+    { role: 'user', content: pergunta }
+  ];
+}
+async function responder(env, campanhas, pergunta, historico, aviso) {
+  const msgs = montarMsgs(campanhas, pergunta, historico, aviso);
+  let ultimoErro = '';
+  for (const modelo of MODELOS) {
+    try {
+      const r = await env.AI.run(modelo, { max_tokens: 1400, temperature: 0.1, messages: msgs });
+      let t = (r && (r.response || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || r.result || '')) || '';
+      if (typeof t !== 'string') t = JSON.stringify(t);
+      t = t.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (t) return resp({ resposta: t });
+    } catch (e) { ultimoErro = String(e.message || e); }
+  }
+  return resp({ erro: 'Nenhum modelo de IA respondeu agora. ' + ultimoErro.slice(0, 160) }, 503);
+}
+
+/* DEMO: sem login; as campanhas fictícias vêm da própria página da demonstração.
+   Só aceita pedido feito pela página da demo e com tamanho limitado. */
+async function assistenteDemo(req, env) {
+  if (req.method !== 'POST') return resp({ erro: 'Use POST.' }, 405);
+  const origem = req.headers.get('Origin') || req.headers.get('Referer') || '';
+  if (!/^https:\/\/(midia\.gestaovtm\.com\.br|controle-midia\.[a-z0-9-]+\.workers\.dev)(\/|$)/.test(origem)) {
+    return resp({ erro: 'Este endereço só atende a página de demonstração.' }, 403);
+  }
+  const texto = await req.text();
+  if (texto.length > 300000) return resp({ erro: 'Dados grandes demais para a demonstração.' }, 413);
+  let b = {}; try { b = JSON.parse(texto); } catch (e) {}
+  const pergunta = String(b.pergunta || '').trim().slice(0, 1000);
+  if (!pergunta) return resp({ erro: 'Escreva a pergunta.' }, 400);
+  const historico = (Array.isArray(b.historico) ? b.historico : []).slice(-4)
+    .map(h => ({ p: String(h.p || '').slice(0, 1000), r: String(h.r || '').slice(0, 2500) }));
+  const campanhas = (Array.isArray(b.campanhas) ? b.campanhas : []).slice(0, 150)
+    .map(c => { const x = Object.assign({}, c); delete x.piArq; return x; });
+  try {
+    return await responder(env, campanhas, pergunta, historico, 'Esta é a DEMONSTRAÇÃO, com dados fictícios. ');
   } catch (e) {
     return resp({ erro: 'Não foi possível responder: ' + String(e.message || e).slice(0, 200) }, 500);
   }

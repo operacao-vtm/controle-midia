@@ -184,6 +184,7 @@ html{-webkit-text-size-adjust:100%}
 .lgc button:nth-child(2){border-top-color:var(--g2)}.lgc button:nth-child(3){border-top-color:var(--g3)}.lgc button:nth-child(4){border-top-color:var(--mut)}
 .lgc button:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.12)}
 .lgc b{display:block;font-size:18px;margin-bottom:6px}.lgc span{font-size:12px;color:var(--mut)}
+.iac{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px;margin-bottom:10px}.iam{padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.45;max-width:92%}.iam.eu{align-self:flex-end;background:var(--grad);color:#fff}.iam.ia{align-self:flex-start;background:var(--soft);border:1px solid var(--bd)}.iam.ia table{border-collapse:collapse;margin:6px 0;font-size:12px;width:auto!important;min-width:0!important;display:table}.iam.ia th{position:static!important;text-transform:none!important;background:var(--card)!important;font-size:12px}.iam.ia td,.iam.ia th{border:1px solid var(--bd);padding:4px 8px;text-align:left}.iam.ia ul{margin:4px 0;padding-left:20px}.iam.erro{color:var(--bad)}.iaw{display:flex;gap:8px;align-items:stretch}.iaw textarea{flex:1;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font-family:inherit;font-size:14px;resize:vertical}.iasug{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.iasug button{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer}
 .lock{opacity:.5;pointer-events:none}
 .lock::after{content:"🔒 somente leitura neste perfil";display:block;font-size:11px;color:var(--mut);margin-top:4px}
 body.p-checkin .cv{display:none}
@@ -233,7 +234,7 @@ body.p-checkin .cv{display:none}
   <button class="tab" data-v="disp">Disponibilidade</button>
   <span class="sp"></span>
   <span class="sync" title="Na versão final os dados ficam num banco compartilhado"><i></i>Online · dados compartilhados</span>
-  <span class="who" id="who"></span><button class="btn alt" id="sair">Sair</button>
+  <span class="who" id="who"></span><button class="btn" id="iaBt" style="display:none">🤖 Perguntar à IA</button><button class="btn alt" id="sair">Sair</button>
   <button class="btn alt" id="tema">☾ Tema</button>
   <button class="btn" id="novo">+ Nova campanha</button>
 </div>
@@ -275,6 +276,15 @@ body.p-checkin .cv{display:none}
   <div id="vDisp" style="display:none"></div>
 </div>
 
+<div class="ov" id="ovIa"><div class="md" style="max-width:760px">
+  <div class="mh"><h2>🤖 Assistente IA · Diretoria</h2><button id="iaX">Fechar ✕</button></div>
+  <div class="mb">
+    <div id="iaConversa" class="iac"></div>
+    <div class="iasug" id="iaSug"></div>
+    <div class="iaw"><textarea id="iaTxt" rows="2" placeholder="Pergunte sobre as campanhas. Ex.: quanto temos a receber este mês?"></textarea><button class="btn" id="iaEnviar">Enviar</button></div>
+    <div class="note">Demonstração: a IA responde com as campanhas fictícias desta página. Confira os números importantes antes de decidir.</div>
+  </div>
+</div></div>
 <div class="ov" id="ov"><div class="md">
   <div class="mh"><h2 id="mt">Nova campanha</h2><button id="x">Fechar ✕</button></div>
   <div class="mb" id="form"></div>
@@ -1184,19 +1194,55 @@ function dispRender(){
   $('#dsa').onclick=()=>mv(-28);$('#dsp').onclick=()=>mv(28);$('#dsh').onclick=()=>{DS.ini=addDias(-7);dispRender()};
 }
 
+/* ===== Assistente IA da demonstração (só Diretoria): manda as campanhas fictícias ao /api/ia-demo ===== */
+let IA_HIST=[];
+const IA_SUG=['Quanto temos a receber e quanto está atrasado?','Quais campanhas saem do ar nos próximos 7 dias?','Faturamento por vendedor neste mês','Quais clientes estão no TV Busão agora?'];
+function iaMd(t){
+  const L=esc(t).split('\n');let h='',lista=false,tab=[];
+  const fecha=()=>{if(lista){h+='</ul>';lista=false}if(tab.length){h+='<table>'+tab.map((r,i)=>'<tr>'+r.map(c=>i?'<td>'+c+'</td>':'<th>'+c+'</th>').join('')+'</tr>').join('')+'</table>';tab=[]}};
+  L.forEach(l=>{const x=l.trim();
+    if(/^\|.*\|$/.test(x)){if(/^\|[\s:|-]+\|$/.test(x))return;if(lista){h+='</ul>';lista=false}tab.push(x.slice(1,-1).split('|').map(c=>c.trim()));return}
+    if(/^[-*•] /.test(x)){if(tab.length)fecha();if(!lista){h+='<ul>';lista=true}h+='<li>'+x.slice(2)+'</li>';return}
+    fecha();h+=x?(/^#+ /.test(x)?'<b>'+x.replace(/^#+ /,'')+'</b><br>':x+'<br>'):'<br>'});
+  fecha();return h.replace(/(<br>){2,}/g,'<br>').replace(/<br>(<table|<ul)/g,'$1').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+}
+function iaPoe(cls,html){const d=document.createElement('div');d.className='iam '+cls;d.innerHTML=html;$('#iaConversa').appendChild(d);$('#iaConversa').scrollTop=1e9;return d}
+async function iaPerguntar(p){
+  p=(p||'').trim();if(!p)return;
+  $('#iaTxt').value='';iaPoe('eu',esc(p));const esp=iaPoe('ia','Pensando…');$('#iaEnviar').disabled=true;
+  try{
+    const r=await fetch('/api/ia-demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pergunta:p,historico:IA_HIST,campanhas:TODOS})});
+    const j=await r.json().catch(()=>({erro:'resposta inválida do servidor'}));
+    if(!r.ok||j.erro)throw new Error(j.erro||('erro '+r.status));
+    esp.innerHTML=iaMd(j.resposta);IA_HIST.push({p,r:j.resposta});IA_HIST=IA_HIST.slice(-6);
+  }catch(e){esp.classList.add('erro');esp.textContent='Não foi possível responder: '+e.message}
+  finally{$('#iaEnviar').disabled=false;$('#iaTxt').focus()}
+}
+$('#iaBt').onclick=()=>{
+  $('#ovIa').classList.add('on');
+  if(!$('#iaConversa').children.length)iaPoe('ia','Olá! Pergunte o que quiser sobre as campanhas: valores, vencimentos, clientes, vendedores, veículos…');
+  $('#iaSug').innerHTML=IA_SUG.map(t=>`<button>${esc(t)}</button>`).join('');
+  $('#iaSug').querySelectorAll('button').forEach(b=>b.onclick=()=>iaPerguntar(b.textContent));
+  $('#iaTxt').focus();
+};
+$('#iaX').onclick=()=>$('#ovIa').classList.remove('on');
+$('#iaEnviar').onclick=()=>iaPerguntar($('#iaTxt').value);
+$('#iaTxt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();iaPerguntar($('#iaTxt').value)}});
+
 /* ===== Perfil (entrada) ===== */
 function aplicaPerfil(){
   visao();
   document.body.className=perfil?'p-'+perfil:'';
   $('#who').textContent=perfil?'👤 '+PERFIS[perfil]:'';
   $('#novo').style.display=pode('novo')?'':'none';
+  $('#iaBt').style.display=perfil==='diretoria'?'':'none';
   document.querySelector('.tab[data-v=dash]').style.display=pode('dash')?'':'none';
   document.querySelector('.tab[data-v=disp]').style.display=pode('disp')?'':'none';
   $('#login').classList.toggle('on',!perfil);
   if(perfil)mostra('camp');
 }
 document.querySelectorAll('#login [data-p]').forEach(b=>b.onclick=()=>{perfil=b.dataset.p;try{sessionStorage.setItem('vtm_demo_perfil',perfil)}catch(e){}aplicaPerfil()});
-$('#sair').onclick=()=>{perfil=null;try{sessionStorage.removeItem('vtm_demo_perfil')}catch(e){}aplicaPerfil()};
+$('#sair').onclick=()=>{perfil=null;IA_HIST=[];$('#iaConversa').innerHTML='';try{sessionStorage.removeItem('vtm_demo_perfil')}catch(e){}aplicaPerfil()};
 
 /* entrada do sistema */
 (function(){
