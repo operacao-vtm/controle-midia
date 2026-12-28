@@ -1,6 +1,7 @@
 .git
 wrangler.jsonc
 .assetsignore
+worker.js
 *.sql
 *.txt
 *.md

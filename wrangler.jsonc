@@ -1,5 +1,7 @@
 {
   "name": "controle-midia",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "./" }
+  "main": "worker.js",
+  "assets": { "directory": "./", "binding": "ASSETS" },
+  "ai": { "binding": "AI" }
 }
