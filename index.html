@@ -760,7 +760,9 @@ const ARTE=['AGUARDANDO CLIENTE','RECEBIDA','EM APROVAÇÃO','APROVADA','NO AR']
 const PERFIS={vendedor:'VENDEDOR',opec:'OPEC',adm:'ADM',diretoria:'DIRETORIA'};
 const PERM={vendedor:{cad:1,val:1,novo:1,dash:1,disp:1},opec:{cad:1,val:1,fin:1,ci:1,del:1,novo:1,dash:1,disp:1},adm:{cad:1,val:1,fin:1,ci:1,del:1,novo:1,dash:1,disp:1},diretoria:{dash:1,disp:1}};
 const TVAL=['BRUTO','LÍQUIDO','BONIFICADO','PERMUTADO'];
-const TIPOS_CLI=['PRIVADO','PREFEITURA','ESTADO']; /* vendedor só vê PRIVADO */
+const TIPOS_CLI=['PRIVADO','PREFEITURA','ESTADO'];
+const BV_PCT=20; /* BV da agência: 20% do valor, só quando tem agência */
+const bvDe=v=>Math.round((Number(v)||0)*BV_PCT)/100; /* vendedor só vê PRIVADO */
 const ePrivado=c=>(c.tipoCliente||'PRIVADO')==='PRIVADO';
 /* [nome, pede localizações?] */
 const GRUPOS=[
@@ -910,7 +912,7 @@ function desenha(){
       <td>${c.arte.st?`<span class="st ${arteK(c.arte.st)}">${esc(c.arte.st)}</span>`:'—'}${c.arte.obs?`<span class="sub">${esc(c.arte.obs)}</span>`:''}</td>
       <td>${c.fat.status?`<span class="st ${c.fat.status==='REALIZADO'?'ok':'m'}">${esc(c.fat.status)}</span>`:'—'}<span class="sub">${c.fat.data?dt(c.fat.data):''}</span></td>
       <td class="cv"><span class="st ${recSit(c).k}">${recSit(c).t}</span>${c.fat.venc?`<span class="sub">Venc.: ${dt(c.fat.venc)}</span>`:''}</td>
-      <td class="cv">${esc(c.val.tipo||'—')}</td><td class="cv">${moeda(c.val.valor)}</td></tr>`}).join('')
+      <td class="cv">${esc(c.val.tipo||'—')}</td><td class="cv">${moeda(c.val.valor)}${Number(c.val.bv)>0?'<span class="sub">BV 20%: R$ '+moeda(c.val.bv)+'</span>':''}</td></tr>`}).join('')
     :`<tr><td colspan="18" class="empty">Nenhuma campanha encontrada.</td></tr>`;
   const hs=[...document.querySelectorAll('table.lista thead th')].map(t=>t.textContent);
   document.querySelectorAll('#tb tr[data-id]').forEach(r=>{[...r.children].forEach((td,i)=>td.setAttribute('data-label',hs[i]||''));r.onclick=()=>abre(r.dataset.id)});
@@ -1018,8 +1020,11 @@ function abre(id){
   <div class="sec" data-p="val"><h3>Valores</h3><div class="gr">
     <label class="f">Tipo de valor<select id="vtipo">${opts(TVAL,c.val.tipo,'—')}</select></label>
     <label class="f">Valor (R$)<input type="number" step="0.01" id="vvalor" value="${esc(c.val.valor)}"></label>
-  </div></div>`;
+    <label class="f" id="bvCampo">BV da agência · 20% (R$)<input id="vbv" readonly class="auto" value=""><span class="cnpjmsg" id="bvMsg"></span></label>
+  </div><div class="note">BV (bonificação por volume) de 20% do valor, só quando a campanha tem agência.</div></div>`;
   cnpjLigar('cliCnpj','cliente','cliMsg');cnpjLigar('agCnpj','agencia','agMsg');
+  const bvCalc=()=>{const tem=!!soDig($('#agCnpj').value),v=Number($('#vvalor').value)||0;$('#vbv').value=tem?moeda(bvDe(v)):'—';$('#bvMsg').textContent=tem?'Valor sem o BV: R$ '+moeda(v-bvDe(v)):'Sem agência: não tem BV.'};
+  ['#vvalor','#agCnpj'].forEach(x=>$(x).addEventListener('input',bvCalc));$('#agCnpj').addEventListener('blur',bvCalc);bvCalc();
   if(perfil!=='vendedor'&&!c.clienteCnpj&&c.cliente)$('#cliente').readOnly=false;   /* campanha antiga, sem CNPJ: OPEC/ADM ainda corrigem o nome */
   document.querySelectorAll('.vck').forEach(k=>k.onchange=()=>k.closest('.vit').classList.toggle('on',k.checked));
   document.querySelectorAll('.tck').forEach(k=>k.onchange=()=>k.closest('.vit').classList.toggle('on',k.checked));
@@ -1048,7 +1053,7 @@ $('#save').onclick=async()=>{
   const reg={id:editId||novoId(),empresa:$('#empresa').value,cliente,clienteCnpj:cliCnpj,clienteRazao:(CNPJ_CACHE[cliCnpj]||{}).razao||($('#cliMsg').textContent||cliente),tipoCliente:(perfil==='vendedor'?'PRIVADO':$('#tipoCli').value),frequencia:$('#frequencia').value,agencia:agCnpj?($('#agencia').value.trim()||'SEM AGÊNCIA'):'SEM AGÊNCIA',agenciaCnpj:agCnpj,agenciaRazao:agCnpj?((CNPJ_CACHE[agCnpj]||{}).razao||$('#agMsg').textContent||$('#agencia').value.trim()):'',vendedor:$('#vendedor').value,
     pi:$('#pi').value.trim(),piArq:arqTmp,ini:$('#ini').value,fim:$('#fim').value,veic,
     tempos:[...document.querySelectorAll('.tck:checked')].map(k=>k.value),ci:ci('ci'),cf:ci('cf'),
-    fat:{status:$('#fstatus').value,data:$('#fdata').value,venc:$('#fvenc').value,rec:$('#frec').value,recData:$('#frdata').value},arte:{st:$('#arte_st').value,obs:$('#arte_obs').value.trim()},alt:{por:(QUEM?QUEM.nome+' ('+PERFIS[perfil]+')':''),em:new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}).replace(',','')},val:{tipo:$('#vtipo').value,valor:$('#vvalor').value}};
+    fat:{status:$('#fstatus').value,data:$('#fdata').value,venc:$('#fvenc').value,rec:$('#frec').value,recData:$('#frdata').value},arte:{st:$('#arte_st').value,obs:$('#arte_obs').value.trim()},alt:{por:(QUEM?QUEM.nome+' ('+PERFIS[perfil]+')':''),em:new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}).replace(',','')},val:{tipo:$('#vtipo').value,valor:$('#vvalor').value,bvPct:agCnpj?BV_PCT:0,bv:agCnpj?bvDe(Number($('#vvalor').value)||0):0}};
   if(reg.ini&&reg.fim&&reg.fim<reg.ini){alert('A data final não pode ser anterior à inicial.');return}
   const bt=$('#save');bt.disabled=true;
   const ok=await gravarCampanha(reg,false);bt.disabled=false;

@@ -194,6 +194,7 @@ const linha = hoje => c => {
     'Faturamento: ' + (f.status || '—') + (f.data ? ' em ' + dt(f.data) : ''),
     'Recebimento: ' + recebimento(c, hoje),
     'Tipo de valor: ' + (val.tipo || '—'),
-    'Valor: ' + brl(val.valor)
+    'Valor: ' + brl(val.valor),
+    'BV da agência: ' + (Number(val.bv) > 0 ? brl(val.bv) + ' (' + (val.bvPct || 20) + '%)' : 'não tem')
   ].join(' | ');
 };
