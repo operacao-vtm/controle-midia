@@ -954,8 +954,10 @@ function cnpjLigar(idCnpj,idNome,idMsg){
     if(!cnpjValido(d)){nome.value='';msg.classList.add('erro');msg.textContent='CNPJ inválido. Confira os números.';return}
     nome.value='';msg.textContent='Buscando na Receita…';
     try{const j=await cnpjBuscar(d);if(soDig(ent.value)!==d)return;
-      nome.value=(j.fantasia||j.razao||'').toUpperCase();
-      msg.textContent=(j.fantasia&&j.razao&&j.fantasia!==j.razao?j.razao:'')+(j.situacao&&j.situacao!=='ATIVA'?' · Situação na Receita: '+j.situacao:'');
+      /* nome fantasia, menos quando é só "matriz", "filial", "direção geral" etc.: aí vale a razão social */
+      const fant=/^(MATRIZ|FILIAL|SEDE|DIRE[CÇ][AÃ]O GERAL|ESCRIT[OÓ]RIO|LOJA \d+)$/i.test((j.fantasia||'').trim())?'':j.fantasia;
+      nome.value=(fant||j.razao||'').toUpperCase();
+      msg.textContent=(fant&&j.razao&&fant!==j.razao?j.razao:'')+(j.situacao&&j.situacao!=='ATIVA'?' · Situação na Receita: '+j.situacao:'');
       if(j.situacao&&j.situacao!=='ATIVA')msg.classList.add('erro');
     }catch(e){nome.value='';msg.classList.add('erro');msg.textContent='Não encontrei esse CNPJ: '+e.message}
   };

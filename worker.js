@@ -125,7 +125,7 @@ async function consultaCnpj(req, url) {
   let dados = null;
   try {
     const r = await fetch('https://brasilapi.com.br/api/cnpj/v1/' + n, { headers: { 'User-Agent': 'ControleMidiaVTM/1.0' } });
-    if (r.status === 404) return resp({ erro: 'CNPJ não encontrado na Receita.' }, 404);
+    if (r.status === 404 || r.status === 400) return resp({ erro: 'CNPJ não encontrado na Receita.' }, 404);
     if (r.ok) { const j = await r.json(); dados = { cnpj: n, razao: j.razao_social || '', fantasia: j.nome_fantasia || '', situacao: j.descricao_situacao_cadastral || '', uf: j.uf || '', municipio: j.municipio || '' }; }
   } catch (e) {}
   if (!dados) {
