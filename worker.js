@@ -16,6 +16,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/api/ia') return assistente(req, env);
     if (url.pathname === '/api/ia-demo') return assistenteDemo(req, env);
+    if (url.pathname === '/api/cnpj') return consultaCnpj(req, url);
     return env.ASSETS.fetch(req);
   }
 };
@@ -110,6 +111,37 @@ async function assistenteDemo(req, env) {
   }
 }
 
+/* CNPJ: consulta pública da Receita (BrasilAPI; se falhar, publica.cnpj.ws). Só atende a própria página. */
+async function consultaCnpj(req, url) {
+  const site = req.headers.get('Sec-Fetch-Site'), ref = req.headers.get('Referer') || '';
+  if (site !== 'same-origin' && !/^https:\/\/(midia\.gestaovtm\.com\.br|controle-midia\.[a-z0-9-]+\.workers\.dev)\//.test(ref)) {
+    return resp({ erro: 'Consulta só pela página do Controle de Mídia.' }, 403);
+  }
+  const n = String(url.searchParams.get('n') || '').replace(/\D/g, '');
+  if (n.length !== 14) return resp({ erro: 'CNPJ precisa ter 14 números.' }, 400);
+  const cache = caches.default, chave = new Request('https://cache.local/cnpj/' + n);
+  const guardado = await cache.match(chave);
+  if (guardado) return guardado;
+  let dados = null;
+  try {
+    const r = await fetch('https://brasilapi.com.br/api/cnpj/v1/' + n, { headers: { 'User-Agent': 'ControleMidiaVTM/1.0' } });
+    if (r.status === 404) return resp({ erro: 'CNPJ não encontrado na Receita.' }, 404);
+    if (r.ok) { const j = await r.json(); dados = { cnpj: n, razao: j.razao_social || '', fantasia: j.nome_fantasia || '', situacao: j.descricao_situacao_cadastral || '', uf: j.uf || '', municipio: j.municipio || '' }; }
+  } catch (e) {}
+  if (!dados) {
+    try {
+      const r = await fetch('https://publica.cnpj.ws/cnpj/' + n, { headers: { 'User-Agent': 'ControleMidiaVTM/1.0' } });
+      if (r.status === 404) return resp({ erro: 'CNPJ não encontrado na Receita.' }, 404);
+      if (r.ok) { const j = await r.json(), e = j.estabelecimento || {};
+        dados = { cnpj: n, razao: j.razao_social || '', fantasia: e.nome_fantasia || '', situacao: (e.situacao_cadastral || '').toUpperCase(), uf: (e.estado && e.estado.sigla) || '', municipio: (e.cidade && e.cidade.nome) || '' }; }
+    } catch (e) {}
+  }
+  if (!dados) return resp({ erro: 'A consulta da Receita não respondeu agora; tente de novo em instantes.' }, 503);
+  const saida = new Response(JSON.stringify(dados), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+  try { await cache.put(chave, saida.clone()); } catch (e) {}
+  return saida;
+}
+
 async function lerCampanhas(token) {
   const L = [];
   for (let de = 0; de < 10000; de += 1000) {
@@ -145,11 +177,11 @@ const linha = hoje => c => {
   const veic = Object.keys(c.veic || {}).map(k => k + (c.veic[k] ? ' [' + c.veic[k] + ']' : '')).join(', ') || '—';
   const ci = c.ci || {}, cf = c.cf || {}, val = c.val || {}, f = c.fat || {};
   return [
-    'Cliente: ' + (c.cliente || '—'),
+    'Cliente: ' + (c.cliente || '—') + (c.clienteCnpj ? ' (CNPJ ' + c.clienteCnpj + ')' : ''),
     'Tipo de cliente: ' + (c.tipoCliente || 'PRIVADO'),
     'Empresa: ' + (c.empresa || '—'),
     'Vendedor: ' + (c.vendedor || '—'),
-    'Agência: ' + (c.agencia || '—'),
+    'Agência: ' + (c.agencia || '—') + (c.agenciaCnpj ? ' (CNPJ ' + c.agenciaCnpj + ')' : ''),
     'PI: ' + (c.pi || '—'),
     'Frequência: ' + (c.frequencia || '—'),
     'Veiculação: ' + dt(c.ini) + ' a ' + dt(c.fim),

@@ -192,6 +192,7 @@ html{-webkit-text-size-adjust:100%}
 .lgc button:nth-child(2){border-top-color:var(--g2)}.lgc button:nth-child(3){border-top-color:var(--g3)}
 .lgc button:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.12)}
 .lgc b{display:block;font-size:18px;margin-bottom:6px}.lgc span{font-size:12px;color:var(--mut)}
+.auto{background:var(--soft)!important;font-weight:700}.cnpjmsg{display:block;font-size:11px;font-weight:600;text-transform:none;color:var(--mut);margin-top:3px;min-height:13px}.cnpjmsg.erro{color:var(--bad)}
 .lock{opacity:.5;pointer-events:none}
 .lock::after{content:"🔒 somente leitura neste perfil";display:block;font-size:11px;color:var(--mut);margin-top:4px}
 body.p-checkin .cv{display:none}
@@ -861,7 +862,7 @@ function lista(){
     if(de&&!(c.fim&&c.fim>=de))return false;
     if(ate&&!(c.ini&&c.ini<=ate))return false;
     if(filtroCat&&situacao(c).cat!==filtroCat)return false;
-    if(q){const s=[c.cliente,c.pi,c.agencia,c.vendedor,c.empresa,Object.keys(c.veic).join(' '),Object.values(c.veic).join(' ')].join(' ').toLowerCase();if(!s.includes(q))return false}
+    if(q){const s=[c.cliente,c.clienteCnpj,c.agenciaCnpj,c.pi,c.agencia,c.vendedor,c.empresa,Object.keys(c.veic).join(' '),Object.values(c.veic).join(' ')].join(' ').toLowerCase();if(!s.includes(q))return false}
     return true;
   });
 }
@@ -901,7 +902,7 @@ function desenha(){
     const s=situacao(c);
     const veic=Object.keys(c.veic).map(k=>`<span class="chip">${esc(k)}</span>${c.veic[k]?`<span class="sub">${esc(c.veic[k])}</span>`:''}`).join('')||'—';
     return `<tr data-id="${c.id}">
-      <td class="cli">${esc(c.cliente)}${ePrivado(c)?'':'<span class="sub">'+esc(c.tipoCliente)+'</span>'}</td><td>${esc(c.empresa)}</td><td>${esc(c.agencia)}</td><td>${esc(c.vendedor)}</td>
+      <td class="cli">${esc(c.cliente)}${c.clienteCnpj?'<span class="sub">'+fmtCnpj(c.clienteCnpj)+'</span>':''}${ePrivado(c)?'':'<span class="sub">'+esc(c.tipoCliente)+'</span>'}</td><td>${esc(c.empresa)}</td><td>${esc(c.agencia)}</td><td>${esc(c.vendedor)}</td>
       <td>${esc(c.pi||'—')}${c.piArq?'<span class="sub">📎 '+esc(c.piArq.nome)+'</span>':''}</td><td>${esc(c.frequencia)}</td>
       <td>${dt(c.ini)}</td><td>${dt(c.fim)}</td><td><span class="st ${s.k}">${s.t}</span></td>
       <td>${veic}</td><td>${(c.tempos||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join('')||'—'}</td>
@@ -926,6 +927,42 @@ $('#fFat').innerHTML=opts([...FAT,'SEM STATUS'],'','Faturamento: todos');
 $('#fSit').addEventListener('input',()=>{filtroCat=$('#fSit').value;desenha()});
 $('#fLimpa').onclick=()=>{['#busca','#fEmp','#fVen','#fCli','#fAge','#fVei','#fFat','#fDe','#fAte'].forEach(s=>$(s).value='');filtroCat='';desenha()};
 
+/* ===== CNPJ: digita o número e o nome vem da Receita (BrasilAPI, pelo /api/cnpj deste endereço) ===== */
+const soDig=v=>String(v||'').replace(/\D/g,'');
+const fmtCnpj=v=>{const d=soDig(v);return d.length===14?d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):(v||'')};
+function cnpjValido(d){
+  if(!/^\d{14}$/.test(d)||/^(\d)\1+$/.test(d))return false;
+  const dv=n=>{let s=0,p=n-7;for(let i=0;i<n;i++){s+=+d[i]*p--;if(p<2)p=9}const r=s%11;return r<2?0:11-r};
+  return dv(12)===+d[12]&&dv(13)===+d[13];
+}
+const CNPJ_CACHE={};
+async function cnpjBuscar(d){
+  if(CNPJ_CACHE[d])return CNPJ_CACHE[d];
+  const r=await fetch('/api/cnpj?n='+d);const j=await r.json().catch(()=>({erro:'resposta inválida'}));
+  if(!r.ok||j.erro)throw new Error(j.erro||('erro '+r.status));
+  return CNPJ_CACHE[d]=j;
+}
+function cnpjLigar(idCnpj,idNome,idMsg){
+  const ent=$('#'+idCnpj),nome=$('#'+idNome),msg=$('#'+idMsg);if(!ent||ent.disabled)return;
+  let ultimo=soDig(ent.value);
+  const roda=async()=>{
+    const d=soDig(ent.value);if(d===ultimo&&nome.value)return;ultimo=d;
+    msg.classList.remove('erro');
+    if(!d){nome.value='';msg.textContent='';return}
+    if(d.length<14){nome.value='';msg.textContent='';return}
+    ent.value=fmtCnpj(d);
+    if(!cnpjValido(d)){nome.value='';msg.classList.add('erro');msg.textContent='CNPJ inválido. Confira os números.';return}
+    nome.value='';msg.textContent='Buscando na Receita…';
+    try{const j=await cnpjBuscar(d);if(soDig(ent.value)!==d)return;
+      nome.value=(j.fantasia||j.razao||'').toUpperCase();
+      msg.textContent=(j.fantasia&&j.razao&&j.fantasia!==j.razao?j.razao:'')+(j.situacao&&j.situacao!=='ATIVA'?' · Situação na Receita: '+j.situacao:'');
+      if(j.situacao&&j.situacao!=='ATIVA')msg.classList.add('erro');
+    }catch(e){nome.value='';msg.classList.add('erro');msg.textContent='Não encontrei esse CNPJ: '+e.message}
+  };
+  ent.addEventListener('input',()=>{if(soDig(ent.value).length===14||!soDig(ent.value))roda()});
+  ent.addEventListener('blur',roda);
+}
+
 /* ===== Formulário ===== */
 let editId=null,arqTmp=null;
 function blocoCI(p,t,v){
@@ -945,10 +982,12 @@ function abre(id){
   ${c.alt?`<div class="note">Última alteração: ${esc(c.alt.por)} · ${esc(c.alt.em)}</div>`:''}
   <div class="sec" data-p="cad"><h3>Identificação</h3><div class="gr">
     <label class="f">Empresa<select id="empresa">${opts(EMPRESAS,c.empresa,'—')}</select></label>
-    <label class="f">Cliente<input id="cliente" value="${esc(c.cliente)}"></label>
+    <label class="f">CNPJ do cliente<input id="cliCnpj" inputmode="numeric" placeholder="Digite só o CNPJ" value="${esc(fmtCnpj(c.clienteCnpj))}"></label>
+    <label class="f">Cliente<input id="cliente" readonly class="auto" placeholder="Vem da Receita pelo CNPJ" value="${esc(c.cliente)}"><span class="cnpjmsg" id="cliMsg">${c.clienteRazao&&c.clienteRazao!==c.cliente?esc(c.clienteRazao):''}</span></label>
     <label class="f">Tipo de cliente<select id="tipoCli">${opts(TIPOS_CLI,c.tipoCliente||'PRIVADO')}</select></label>
     <label class="f">Frequência<select id="frequencia">${opts(FREQ,c.frequencia,'—')}</select></label>
-    <label class="f">Agência<input id="agencia" list="listaAgencias" placeholder="Digite o nome da agência" value="${esc(c.agencia)}"><datalist id="listaAgencias">${agenciasTodas().map(a=>`<option value="${esc(a)}">`).join('')}</datalist></label>
+    <label class="f">CNPJ da agência<input id="agCnpj" inputmode="numeric" placeholder="Vazio = sem agência" value="${esc(fmtCnpj(c.agenciaCnpj))}"></label>
+    <label class="f">Agência<input id="agencia" readonly class="auto" placeholder="SEM AGÊNCIA" value="${esc(c.agencia&&c.agencia!=='SEM AGÊNCIA'?c.agencia:'')}"><span class="cnpjmsg" id="agMsg">${c.agenciaRazao&&c.agenciaRazao!==c.agencia?esc(c.agenciaRazao):''}</span></label>
     <label class="f">Vendedor<select id="vendedor">${opts(VENDEDORES,c.vendedor,'—')}</select></label>
   </div></div>
   <div class="sec" data-p="cad"><h3>PI e período de veiculação</h3><div class="gr">
@@ -978,6 +1017,8 @@ function abre(id){
     <label class="f">Tipo de valor<select id="vtipo">${opts(TVAL,c.val.tipo,'—')}</select></label>
     <label class="f">Valor (R$)<input type="number" step="0.01" id="vvalor" value="${esc(c.val.valor)}"></label>
   </div></div>`;
+  cnpjLigar('cliCnpj','cliente','cliMsg');cnpjLigar('agCnpj','agencia','agMsg');
+  if(perfil!=='vendedor'&&!c.clienteCnpj&&c.cliente)$('#cliente').readOnly=false;   /* campanha antiga, sem CNPJ: OPEC/ADM ainda corrigem o nome */
   document.querySelectorAll('.vck').forEach(k=>k.onchange=()=>k.closest('.vit').classList.toggle('on',k.checked));
   document.querySelectorAll('.tck').forEach(k=>k.onchange=()=>k.closest('.vit').classList.toggle('on',k.checked));
   $('#arq').onchange=e=>{
@@ -994,10 +1035,15 @@ const fecha=()=>$('#ov').classList.remove('on');
 $('#novo').onclick=()=>abre(null);$('#x').onclick=fecha;$('#cancel').onclick=fecha;
 $('#save').onclick=async()=>{
   const cliente=$('#cliente').value.trim();
-  if(!cliente){alert('Informe o cliente.');$('#cliente').focus();return}
+  const cliCnpj=soDig($('#cliCnpj').value),agCnpj=soDig($('#agCnpj').value);
+  if(cliCnpj&&!cnpjValido(cliCnpj)){alert('O CNPJ do cliente não é válido.');$('#cliCnpj').focus();return}
+  if(agCnpj&&!cnpjValido(agCnpj)){alert('O CNPJ da agência não é válido.');$('#agCnpj').focus();return}
+  if(cliCnpj&&!cliente){alert('Aguarde: o nome do cliente ainda está vindo da Receita.');return}
+  if(agCnpj&&!$('#agencia').value.trim()){alert('Aguarde: o nome da agência ainda está vindo da Receita.');return}
+  if(!cliente){alert(perfil==='vendedor'?'Digite o CNPJ do cliente.':'Digite o CNPJ do cliente (ou o nome, em campanha antiga).');$('#cliCnpj').focus();return}
   const veic={};document.querySelectorAll('.vit[data-n]').forEach(d=>{if(d.querySelector('.vck').checked){const l=d.querySelector('.loc');veic[d.dataset.n]=l?l.value.trim():''}});
   const ci=p=>({resp:$('#'+p+'_resp').value,feito:$('#'+p+'_feito').checked,prazo:$('#'+p+'_prazo').value,enviado:$('#'+p+'_env').value,obs:$('#'+p+'_obs').value.trim()});
-  const reg={id:editId||novoId(),empresa:$('#empresa').value,cliente,tipoCliente:(perfil==='vendedor'?'PRIVADO':$('#tipoCli').value),frequencia:$('#frequencia').value,agencia:$('#agencia').value.trim().toUpperCase()||'SEM AGÊNCIA',vendedor:$('#vendedor').value,
+  const reg={id:editId||novoId(),empresa:$('#empresa').value,cliente,clienteCnpj:cliCnpj,clienteRazao:(CNPJ_CACHE[cliCnpj]||{}).razao||($('#cliMsg').textContent||cliente),tipoCliente:(perfil==='vendedor'?'PRIVADO':$('#tipoCli').value),frequencia:$('#frequencia').value,agencia:agCnpj?($('#agencia').value.trim()||'SEM AGÊNCIA'):'SEM AGÊNCIA',agenciaCnpj:agCnpj,agenciaRazao:agCnpj?((CNPJ_CACHE[agCnpj]||{}).razao||$('#agMsg').textContent||$('#agencia').value.trim()):'',vendedor:$('#vendedor').value,
     pi:$('#pi').value.trim(),piArq:arqTmp,ini:$('#ini').value,fim:$('#fim').value,veic,
     tempos:[...document.querySelectorAll('.tck:checked')].map(k=>k.value),ci:ci('ci'),cf:ci('cf'),
     fat:{status:$('#fstatus').value,data:$('#fdata').value,venc:$('#fvenc').value,rec:$('#frec').value,recData:$('#frdata').value},arte:{st:$('#arte_st').value,obs:$('#arte_obs').value.trim()},alt:{por:(QUEM?QUEM.nome+' ('+PERFIS[perfil]+')':''),em:new Date().toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}).replace(',','')},val:{tipo:$('#vtipo').value,valor:$('#vvalor').value}};
